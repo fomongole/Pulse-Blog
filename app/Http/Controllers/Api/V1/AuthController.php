@@ -42,6 +42,6 @@ final class AuthController extends Controller
 
     public function me(Request $request): AccountResource
     {
-        return new AccountResource($request->user());
+        return new AccountResource($request->user()->loadMissing('profile'));
     }
 }

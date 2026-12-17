@@ -19,6 +19,7 @@ final class AccountResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'profile' => new ProfileResource($this->whenLoaded('profile')),
             'created_at' => $this->created_at,
         ];
     }

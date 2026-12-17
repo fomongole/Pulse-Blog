@@ -6,25 +6,31 @@ use App\DTOs\LoginData;
 use App\DTOs\RegisterData;
 use App\Models\User;
 use App\Support\Phone;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 final class AuthService
 {
+    public function __construct(private readonly ProfileService $profiles) {}
+
     public function register(RegisterData $data): User
     {
-        return User::query()->create([
-            'name' => $data->name,
-            'email' => $data->email,
-            'phone' => $data->phone,
-            'password' => $data->password, // hashed by the model cast
-        ]);
+        return DB::transaction(function () use ($data): User {
+            $user = User::query()->create([
+                'name' => $data->name,
+                'email' => $data->email,
+                'phone' => $data->phone,
+                'password' => $data->password, // hashed by the model cast
+            ]);
+
+            $user->setRelation('profile', $this->profiles->createFor($user));
+
+            return $user;
+        });
     }
 
     /**
-     * Verify credentials. Used by BOTH the API (then issues a token)
-     * and the Livewire login (then starts a session).
-     *
      * @throws ValidationException
      */
     public function authenticate(LoginData $data): User
@@ -32,8 +38,6 @@ final class AuthService
         $user = $this->findByLogin($data->login);
 
         if ($user === null || ! Hash::check($data->password, $user->password)) {
-            // Same message for "no such user" and "wrong password",
-            // so attackers can't discover which accounts exist.
             throw ValidationException::withMessages([
                 'login' => [trans('auth.failed')],
             ]);
@@ -57,13 +61,13 @@ final class AuthService
         $login = trim($login);
 
         if (str_contains($login, '@')) {
-            return User::query()->where('email', mb_strtolower($login))->first();
+            return User::query()->with('profile')->where('email', mb_strtolower($login))->first();
         }
 
         $phone = Phone::normalize($login);
 
         return $phone === null
             ? null
-            : User::query()->where('phone', $phone)->first();
+            : User::query()->with('profile')->where('phone', $phone)->first();
     }
 }

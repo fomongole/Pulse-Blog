@@ -36,7 +36,7 @@ final class PostController extends Controller
 
     public function show(Post $post): PostResource
     {
-        return new PostResource($post->loadMissing(Post::FEED_RELATIONS));
+        return new PostResource($post->loadFeedData());
     }
 
     public function destroy(Post $post): Response

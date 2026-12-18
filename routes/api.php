@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\PostController;
 use App\Http\Controllers\Api\V1\PostImageController;
+use App\Http\Controllers\Api\V1\CommentController;
 
 Route::prefix('v1')->group(function () {
     Route::get('/ping', fn () => ['status' => 'ok']);
@@ -44,5 +45,15 @@ Route::prefix('v1')->group(function () {
             Route::delete('/posts/{post}/images/{image}', [PostImageController::class, 'destroy'])
                 ->scopeBindings(); // Ensure the image belongs to the post
         });
+
+        Route::get('/posts/{post}/comments', [CommentController::class, 'index']);
+        Route::post('/posts/{post}/comments', [CommentController::class, 'store'])
+            ->middleware('throttle:30,1');
+
+        Route::get('/comments/{comment}/replies', [CommentController::class, 'replies']);
+        Route::put('/comments/{comment}', [CommentController::class, 'update'])
+            ->middleware('can:update,comment');
+        Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])
+            ->middleware('can:delete,comment');
     });
 });

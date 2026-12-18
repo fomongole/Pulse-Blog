@@ -19,6 +19,7 @@ final class PostResource extends JsonResource
             'body' => $this->body,
             'author' => new AuthorResource($this->whenLoaded('user')),
             'images' => PostImageResource::collection($this->whenLoaded('images')),
+            'comments_count' => $this->whenCounted('comments'),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

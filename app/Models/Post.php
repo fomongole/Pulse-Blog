@@ -19,6 +19,7 @@ class Post extends Model
 
     /** Everything a post card needs, defined once. */
     public const array FEED_RELATIONS = ['user.profile', 'images'];
+    public const array FEED_COUNTS = ['comments'];
 
     public function user(): BelongsTo
     {
@@ -36,6 +37,19 @@ class Post extends Model
     #[Scope]
     protected function withFeedData(Builder $query): void
     {
-        $query->with(self::FEED_RELATIONS);
+        $query->with(self::FEED_RELATIONS)->withCount(self::FEED_COUNTS);
     }
-}
+    
+    public function comments(): HasMany
+    {
+        return $this->hasMany(Comment::class);
+    }
+
+    /**
+     * Prepare a single post for a response (relations + counts), same data as the feed.
+     */
+    public function loadFeedData(): static
+    {
+        return $this->load(self::FEED_RELATIONS)->loadCount(self::FEED_COUNTS);
+    }
+    }

@@ -53,7 +53,7 @@ final class PostService
             throw $e;
         }
 
-        return $post->load(Post::FEED_RELATIONS);
+        return $post->loadFeedData();
     }
 
     public function delete(Post $post): void
@@ -78,7 +78,7 @@ final class PostService
 
             $locked->update(['body' => $body]);
 
-            return $locked->load(Post::FEED_RELATIONS);
+            return $locked->loadFeedData();
         });
     }
 
@@ -120,14 +120,14 @@ final class PostService
             throw $e;
         }
 
-        return $locked->load(Post::FEED_RELATIONS);
+        return $locked->loadFeedData();
     }
 
     public function updateImageCaption(Post $post, PostImage $image, ?string $caption): Post
     {
         $image->update(['caption' => $this->cleanText($caption)]);
 
-        return $post->load(Post::FEED_RELATIONS);
+        return $post->loadFeedData();
     }
 
     public function removeImage(Post $post, PostImage $image): Post
@@ -152,7 +152,7 @@ final class PostService
         // Only after the database change is committed.
         Storage::disk($this->disk())->delete($path);
 
-        return $locked->load(Post::FEED_RELATIONS);
+        return $locked->loadFeedData();
     }
 
     // ---------- Reading ----------

@@ -60,19 +60,22 @@ FormRequest -> DTO (readonly) -> Controller / Livewire component -> Service -> E
 ### Folder layout
 ```
 app/
-  DTOs/                 RegisterData, LoginData, UpdateProfileData
-  Http/Controllers/Api/V1/   AuthController, ProfileController
-  Http/Requests/Api/V1/      RegisterRequest, LoginRequest, UpdateProfileRequest, UpdateAvatarRequest
-  Http/Resources/            AccountResource, ProfileResource
-  Models/               User, Profile
-  Policies/             ProfilePolicy
-  Providers/AppServiceProvider.php   (defines the "login" rate limiter)
-  Services/             AuthService, ProfileService
-  Support/Phone.php     static helper, normalizes to E.164
-  Livewire/Concerns/    (reserved for shared traits, Step 7)
+  DTOs/                 RegisterData, LoginData, UpdateProfileData,
+                        CreatePostData, NewPostImage, UpdatePostData
+  Http/Controllers/Api/V1/   AuthController, ProfileController, PostController, PostImageController
+  Http/Requests/Api/V1/      RegisterRequest, LoginRequest, UpdateProfileRequest, UpdateAvatarRequest,
+                             StorePostRequest, UpdatePostRequest, AddPostImagesRequest, UpdatePostImageRequest
+  Http/Requests/Concerns/    HasPostImages (shared image rules + toDTO helper, used by two requests)
+  Http/Resources/            AccountResource, ProfileResource, AuthorResource, PostResource, PostImageResource
+  Models/               User, Profile, Post, PostImage
+  Policies/             ProfilePolicy, PostPolicy (update, delete)
+  Providers/AppServiceProvider.php   ("login" rate limiter; Model::preventLazyLoading outside production)
+  Services/             AuthService, ProfileService, PostService
+  Support/Phone.php
+  Livewire/Concerns/    (reserved for Step 7)
 resources/views/pages/  (Livewire 4 multi-file components, Step 7)
-routes/api.php  routes/web.php
-tests/Feature/Api/V1/   AuthTest.php, ProfileTest.php
+tests/Pest.php          (RefreshDatabase for Feature + shared helper postImages())
+tests/Feature/Api/V1/   AuthTest, ProfileTest, PostTest, PostEditTest
 ```
 
 ## Livewire 4 conventions (for Step 7)
@@ -97,15 +100,31 @@ Authenticated (`auth:sanctum`):
 - `POST /profiles/{profile:username}/avatar`  (owner only; multipart, POST because PHP ignores files on PUT)
 - `DELETE /profiles/{profile:username}/avatar`  (owner only)
 
+### API additions (all auth:sanctum)
+- `GET    /posts`                           feed, newest first, offset-paginated (15)
+- `POST   /posts`                           create (multipart: body, images[n][file], images[n][caption]); throttle 20/min
+- `GET    /posts/{post}`
+- `PUT    /posts/{post}`                    owner; `body` must be present (null allowed only if the post has images)
+- `DELETE /posts/{post}`                    owner; also deletes image files
+- `POST   /posts/{post}/images`             owner; append images; throttle 20/min
+- `PUT    /posts/{post}/images/{image}`     owner; `caption` must be present (null clears it)
+- `DELETE /posts/{post}/images/{image}`     owner; renumbers positions
+- `GET    /profiles/{profile:username}/posts`
+All post endpoints return the full updated post (PostResource: id, body, author, images, timestamps).
+Owner-only routes use `can:update,post` / `can:delete,post`; image routes use `->scopeBindings()`
+(an image from another post returns 404).
+
 ## Data model
 
 Built:
 - `users`: name, email (nullable unique), phone (nullable unique, E.164), password (hashed cast), at least one of email/phone required (enforced in request + DTO)
 - `profiles`: user_id (unique FK, cascade), username (unique, 30, `[a-z0-9_]`), bio (160, nullable), avatar_path (nullable). Accessor `avatar_url`.
+- `posts`: user_id (FK cascade), body (text, nullable), timestamps; indexes (user_id, created_at) and (created_at). **Hard deletes**, no soft deletes.
+- `post_images`: post_id (FK cascade), path, caption (255, nullable), position (tinyint), unique (post_id, position). Accessor `url`.
+- `Post::FEED_RELATIONS = ['user.profile', 'images']`; `Post::withFeedData()` is a `#[Scope]` that eager-loads them.
+- `Post::images()` is ordered by position.
 
 Planned:
-- `posts`: user_id, body (nullable), soft deletes
-- `post_images`: post_id, path, caption (nullable), position. Max 4 per post (enforced in service).
 - `comments`: post_id, user_id, body, `parent_id` (thread root, null if top-level), `reply_to_comment_id` (exact comment answered), soft deletes
 - `post_likes`: post_id, user_id, unique pair
 
@@ -118,13 +137,22 @@ Planned:
 - Likes: users can like and unlike any post, via idempotent `PUT /posts/{post}/like` and `DELETE /posts/{post}/like`. Responses include `liked_by_me` and `likes_count`.
 - Permissions: any logged-in user can read, post, comment, like. Owners edit/delete their own posts, comments, profile. A post owner can also delete any comment on their post.
 - API auth = Sanctum bearer tokens. Web app auth = session guard (same `AuthService::authenticate`).
+- Post needs text or at least one image, ALWAYS (also after edits and image removals). Max 4 images in total, counting existing ones. Enforced in `PostService`; form requests only check shape.
+- Text and captions are trimmed; blank becomes null (`cleanText`).
+- Positions stay contiguous 0..n-1 after removing an image (`renumberImages`).
+- Editing methods wrap work in a transaction with `lockForUpdate()` on the post (prevents two simultaneous requests exceeding 4 images).
+- Files are deleted AFTER the DB change commits; on a failed create/add, files already stored are deleted in a `catch`.
+- Post deletion is hard: image rows cascade, `PostService::delete` removes the files.
+- Images: jpg/jpeg/png/webp, max 5 MB each. Not resized (thumbnails = future queued job).
 
 ## Testing conventions
 - Pest, files in `tests/Feature/Api/V1/`. `tests/Pest.php` extends `Tests\TestCase` and uses `RefreshDatabase` for the Feature folder.
 - Authenticate with `Sanctum::actingAs($user)`. Images with `Storage::fake('public')` + `UploadedFile::fake()->image(...)`.
 - `UserFactory::configure()` creates a profile for every factory user (mirrors the real rule).
-- Run: `php artisan test --compact`. Currently 35 tests passing.
+- Run: `php artisan test --compact`. Currently 78 tests passing.
 - Every step ships with tests (happy path, validation, authorization, edge cases).
+- Helper `postImages(int)` lives in `tests/Pest.php` (shared); `postWithImages()` lives in PostEditTest.
+- N+1 guard: a test compares query counts for 3 vs 13 posts; `Model::preventLazyLoading()` throws on lazy loads in dev/tests.
 
 ## Gotchas already hit
 - There is no `pest:install` in Pest 4; use `./vendor/bin/pest --init`. Remove the generated ExampleTests.
@@ -133,18 +161,26 @@ Planned:
 - MySQL init scripts only run when the data volume is first created.
 - `git add . && git commit ... && git push` (use `&&`, not a single `&`).
 - `APP_DEBUG=true` makes JSON errors very long (stack traces); keep it false outside local development.
+- A helper function can only be declared once; shared test helpers go in `tests/Pest.php`.
+- `images()` is ordered, so aggregate queries (`count`, `max`) call `->reorder()` first (MySQL strict mode).
+- PHP upload limits (`upload_max_filesize`, `post_max_size`) default below what 4 x 5 MB needs; raise in php.ini for real uploads (tests don't catch this).
+- Never delete a file before the DB transaction commits.
 
 ## Status
 - [x] Step 0: setup (Docker MySQL, Sanctum, Livewire, Pest, JSON errors, v1 prefix)
 - [x] Step 1: auth (register, login by email or phone, logout, /me)
 - [x] Step 2: profiles (generated username, update, avatar upload/remove, ProfilePolicy)
-- [ ] Step 3: posts + images (max 4, captions, PostPolicy, paginated feed via a query scope with eager loading, file cleanup on delete)
-- [ ] Step 4: comments + threaded replies (CommentPolicy, counts)
+- [x] Step 3: posts + images (create, feed, show, edit text, add/remove images, edit captions, delete)
+- [ ] Step 4: comments + threaded replies
 - [ ] Step 5: likes
-- [ ] Step 6: API polish (consistent responses, cursor pagination, N+1 checks, CORS restriction in config/cors.php, API docs, endpoint tests)
-- [ ] Step 7: Livewire 4 web app (layout, login/register, feed, post detail, create/edit post with upload, comments, likes, profile page)
+- [ ] Step 6: API polish (cursor pagination, CORS, docs, N+1 review, consistent responses)
+- [ ] Step 7: Livewire 4 web app
 
 ## Open decisions
+- Posts are hard-deleted. Comments (Step 4): confirm whether they also hard-delete (simplest, matches the "deleting a top-level comment removes its thread" rule) or soft-delete.
+- Offset pagination can duplicate items during scrolling; evaluate cursor pagination in Step 6.
+- Image reordering endpoint not built. A post's `updated_at` does not change on caption edits.
+- Account deletion would leave image files behind (cascade removes rows only).
 - Profile creation lives in the service. An observer on `User` is the alternative (guarantees a profile for every Eloquent create, removes the factory hook). Revisit if desired.
 - Controllers call `load('user')` on returned models. For feeds (Step 3) eager loading goes into a query scope instead.
 - No email/phone verification yet (would need OTP/SMS or email links).

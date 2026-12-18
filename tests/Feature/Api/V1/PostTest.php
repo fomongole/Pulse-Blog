@@ -12,14 +12,6 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 
-function postImages(int $count): array
-{
-    return collect(range(1, $count))->map(fn (int $i) => [
-        'file' => UploadedFile::fake()->image("photo{$i}.jpg", 200, 200),
-        'caption' => "Photo {$i}",
-    ])->all();
-}
-
 // ---------- Create ----------
 
 it('requires authentication to create a post', function () {

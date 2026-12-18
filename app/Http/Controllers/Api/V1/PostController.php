@@ -11,6 +11,7 @@ use App\Services\PostService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use App\Http\Requests\Api\V1\UpdatePostRequest;
 
 final class PostController extends Controller
 {
@@ -43,5 +44,10 @@ final class PostController extends Controller
         $this->posts->delete($post);
 
         return response()->noContent();
+    }
+
+    public function update(UpdatePostRequest $request, Post $post): PostResource
+    {
+        return new PostResource($this->posts->update($post, $request->toData()));
     }
 }

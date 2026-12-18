@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\PostController;
+use App\Http\Controllers\Api\V1\PostImageController;
 
 Route::prefix('v1')->group(function () {
     Route::get('/ping', fn () => ['status' => 'ok']);
@@ -31,5 +32,17 @@ Route::prefix('v1')->group(function () {
         Route::delete('/posts/{post}', [PostController::class, 'destroy'])->middleware('can:delete,post');
 
         Route::get('/profiles/{profile:username}/posts', [PostController::class, 'forProfile']);
+
+        Route::middleware('can:update,post')->group(function () {
+            Route::put('/posts/{post}', [PostController::class, 'update']);
+
+            Route::post('/posts/{post}/images', [PostImageController::class, 'store'])
+                ->middleware('throttle:20,1');
+
+            Route::put('/posts/{post}/images/{image}', [PostImageController::class, 'update'])
+                ->scopeBindings();
+            Route::delete('/posts/{post}/images/{image}', [PostImageController::class, 'destroy'])
+                ->scopeBindings(); // Ensure the image belongs to the post
+        });
     });
 });

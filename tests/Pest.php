@@ -2,6 +2,7 @@
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Illuminate\Http\UploadedFile;
 
 /*
 |--------------------------------------------------------------------------
@@ -16,3 +17,11 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+function postImages(int $count): array
+{
+    return collect(range(1, $count))->map(fn (int $i) => [
+        'file' => UploadedFile::fake()->image("photo{$i}.jpg", 200, 200),
+        'caption' => "Photo {$i}",
+    ])->all();
+}
